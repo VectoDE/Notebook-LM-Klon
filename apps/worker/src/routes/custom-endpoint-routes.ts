@@ -127,12 +127,6 @@ export class EndpointRepository {
     await this.runAtomic(statements);
   }
 
-  async delete(userId: string): Promise<void> {
-    await this.db.run("DELETE FROM provider_endpoints WHERE user_id = ? AND provider = 'custom'", [
-      userId
-    ]);
-  }
-
   /** Löscht Endpunkt und verschlüsselten Schlüssel in einem Schritt (Issue #453). */
   async deleteWithKey(userId: string): Promise<void> {
     await this.runAtomic([
