@@ -18,7 +18,7 @@ import { documentLanguage, useTheme } from "./useTheme.js";
 export interface WorkspaceChatOptions {
   readonly notebookId: string;
   readonly notebookTitle: string;
-  /** Test-Hook: ersetzt fetch fuer den Chat-Client. */
+  /** Test-Hook: ersetzt fetch für den Chat-Client. */
   readonly chatFetch: typeof fetch | undefined;
   readonly sources: readonly WorkspaceSource[];
   /** IDs der ausgewählten, nutzbaren Quellen; der Chat fragt nur diese an. */
