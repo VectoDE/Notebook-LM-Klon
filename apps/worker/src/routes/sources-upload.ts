@@ -244,6 +244,14 @@ export interface SourceInitRequest {
 
 /**
  * Generates an S3 presigned PUT URL for Cloudflare R2 via aws4fetch.
+ *
+ * `contentLength` and `contentType` are part of the signature
+ * (`X-Amz-SignedHeaders=content-length;content-type;host`), so R2 itself
+ * rejects an upload whose size or type differs from what was declared at
+ * init time. Without this binding a client could store an arbitrarily large
+ * object under the presigned URL and the 50 MB / 200 MB quota would only be
+ * enforced after the fact in `upload/complete` (#236). Browser `fetch` sends
+ * the matching `Content-Length` automatically for a `File`/`Blob` body.
  */
 export async function createR2PresignedPutUrl(options: {
   accountId: string;
@@ -251,8 +259,19 @@ export async function createR2PresignedPutUrl(options: {
   accessKeyId: string;
   secretAccessKey: string;
   key: string;
+  contentLength: number;
+  contentType: string;
   expiresSeconds?: number;
 }): Promise<string> {
+  if (
+    !Number.isInteger(options.contentLength) ||
+    options.contentLength < 0 ||
+    options.contentLength > MAX_SOURCE_BYTE_SIZE_LIMIT
+  ) {
+    throw new RangeError(
+      `Ungültige Content-Length für Presigned-Upload: ${options.contentLength} Bytes.`
+    );
+  }
   const expires = options.expiresSeconds ?? 900; // 15 minutes
   const endpoint = `https://${options.bucketName}.${options.accountId}.r2.cloudflarestorage.com/${options.key}?X-Amz-Expires=${expires}`;
 
@@ -265,7 +284,11 @@ export async function createR2PresignedPutUrl(options: {
 
   const signedRequest = await client.sign(endpoint, {
     method: "PUT",
-    aws: { signQuery: true }
+    headers: {
+      "content-length": String(options.contentLength),
+      "content-type": options.contentType
+    },
+    aws: { signQuery: true, allHeaders: true }
   });
 
   return signedRequest.url;
@@ -403,6 +426,8 @@ export function registerSourcesUploadRoutes(
         accessKeyId: s3AccessKey,
         secretAccessKey: s3SecretKey,
         key: r2Key,
+        contentLength: byteSize,
+        contentType: mimeType,
         expiresSeconds: 900 // 15 Min
       });
       mode = "presigned-s3";
