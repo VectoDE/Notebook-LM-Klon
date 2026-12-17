@@ -120,4 +120,3 @@ export function usePanelLayout(initialPanelTab: PanelTab, isSinglePanel: boolean
     panelAttributes
   };
 }
-
