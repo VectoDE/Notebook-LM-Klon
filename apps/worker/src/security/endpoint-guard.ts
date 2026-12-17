@@ -324,9 +324,26 @@ export function redactSecret(text: string, secret: string | undefined, maxLength
   let out = text;
   if (secret && secret.length >= 4) {
     out = out.split(secret).join("[redacted]");
+    // URL-kodierte Form desselben Schlüssels (z. B. in einer wiederholten Anfrage-URL).
+    const encoded = encodeURIComponent(secret);
+    if (encoded !== secret) out = out.split(encoded).join("[redacted]");
   }
-  // Typische Schlüsselformen zusätzlich entfernen (sk-…, Bearer …)
+  // Typische Schlüsselformen zusätzlich entfernen (sk-…, Bearer …, Issue #453)
   out = out.replace(/\b(sk|gsk|rf)[-_][A-Za-z0-9_-]{8,}/g, "[redacted]");
   out = out.replace(/Bearer\s+\S+/gi, "Bearer [redacted]");
+  // Kopfzeilen mit Schlüssel: x-api-key: …, api-key=…, apikey: …
+  out = out.replace(
+    /\b(x-api-key|api-key|apikey)["']?(\s*[:=]\s*)["']?[^\s",;]+/gi,
+    "$1$2[redacted]"
+  );
+  // Schlüssel in Query-Parametern: ?key=…, &api_key=…, &access_token=…
+  out = out.replace(/([?&](?:key|api_key|access_token)=)[^&\s"']+/gi, "$1[redacted]");
+  // JWTs (drei Base64url-Teile, Kopf beginnt mit eyJ)
+  out = out.replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[redacted]");
+  // Lange Base64-Blöcke (kodierte Schlüssel/Tokens); normale Fehlertexte bleiben lesbar.
+  out = out.replace(
+    /(?=[A-Za-z0-9+/]*\d)(?=[A-Za-z0-9+/]*[A-Za-z])[A-Za-z0-9+/]{40,}={0,2}/g,
+    "[redacted]"
+  );
   return out.length > maxLength ? `${out.slice(0, maxLength)}…` : out;
 }
