@@ -5,7 +5,7 @@ import { z } from "zod";
 // ---------------------------------------------------------------------------
 
 /**
- * Obergrenze der Chunks je Quelle (Issue #426), gilt in den Profilen demo und full.
+ * Obergrenze der Chunks je Quelle (Issue #426); gilt in den Profilen demo und full.
  * Begründung: Das Demo-Profil erlaubt insgesamt 5.000 Chunks je Notebook
  * (`maxChunksPerNotebook`), eine einzelne Quelle darf das nicht sprengen. Eine Quelle
  * an der Wortgrenze (500.000 Wörter) ergibt bei 800 Tokens je Chunk normalerweise
