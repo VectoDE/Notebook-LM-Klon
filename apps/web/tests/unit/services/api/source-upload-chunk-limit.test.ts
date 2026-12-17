@@ -51,7 +51,11 @@ describe("uploadSource: Chunk-Obergrenze je Quelle (#426)", () => {
       urls.push(`${init.method ?? "GET"} ${url}`);
       if (url.endsWith("/sources")) {
         return Response.json(
-          { sourceId: "src_limit", mode: "worker-upload", uploadUrl: "/api/v1/sources/src_limit/upload" },
+          {
+            sourceId: "src_limit",
+            mode: "worker-upload",
+            uploadUrl: "/api/v1/sources/src_limit/upload"
+          },
           { status: 201 }
         );
       }

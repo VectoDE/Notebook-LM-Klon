@@ -54,10 +54,7 @@ export const IngestChunksBodySchema = z.object({
   chunks: z
     .array(IngestChunkItemSchema)
     .min(1, "Mindestens ein Chunk erforderlich.")
-    .max(
-      MAX_CHUNKS_PER_SOURCE,
-      `Höchstens ${MAX_CHUNKS_PER_SOURCE} Chunks je Quelle und Anfrage.`
-    ),
+    .max(MAX_CHUNKS_PER_SOURCE, `Höchstens ${MAX_CHUNKS_PER_SOURCE} Chunks je Quelle.`),
   model: z.string().min(1).default("text-embedding-3-small"),
   markReady: z.boolean().default(true)
 });
