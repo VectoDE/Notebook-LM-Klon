@@ -55,6 +55,7 @@ import { createNotebookStatePurger, runScheduledCleanup } from "@/scheduled/inde
 import {
   AuditLogger,
   createKeyVaultFromEnv,
+  type HostResolver,
   rateLimiterMiddleware,
   SessionManager
 } from "@/security/index.js";
@@ -192,6 +193,12 @@ export function buildApiApp(env: Env): Hono<ApiEnv> {
   const endpointRepo = new EndpointRepository(dbAdapter);
   // Node-Betrieb: fetch mit Adressprüfung beim Verbindungsaufbau (node/pinned-fetch.ts, DNS-Rebinding).
   const byomFetch = (env as unknown as { BYOM_FETCH?: typeof fetch }).BYOM_FETCH;
+  // URL-Import (Issue #452): im Node-Betrieb gepinntes fetch + System-Resolver, auf Workers
+  // DNS-over-HTTPS-Vorprüfung in safeFetchWithGuard (Restrisiko TOCTOU, siehe Doku).
+  const urlImportEnv = env as unknown as {
+    URL_IMPORT_FETCH?: typeof fetch;
+    URL_IMPORT_RESOLVER?: HostResolver;
+  };
   const customEndpointDeps = { ragRepo, endpointRepo, keyVault, fetchFn: byomFetch };
   const auditLogger = new AuditLogger({ repo: coreRepo, saltSecret });
 
@@ -325,7 +332,13 @@ export function buildApiApp(env: Env): Hono<ApiEnv> {
   // Chunk ingestion and source deletion change notebook content: editor role required.
   app.use("/api/v1/sources/:id/chunks", requireSourceRole(coreRepo, ragRepo, "editor"));
   app.on("DELETE", "/api/v1/sources/:id", requireSourceRole(coreRepo, ragRepo, "editor"));
-  registerUrlImportRoutes(app, { ragRepo });
+  registerUrlImportRoutes(app, {
+    ragRepo,
+    fetchOptions: {
+      customFetch: urlImportEnv.URL_IMPORT_FETCH,
+      resolver: urlImportEnv.URL_IMPORT_RESOLVER
+    }
+  });
   registerSourcesUploadRoutes(app, { coreRepo, ragRepo });
   registerChunkIngestionRoutes(app, { ragRepo, coreRepo, auditLogger });
 

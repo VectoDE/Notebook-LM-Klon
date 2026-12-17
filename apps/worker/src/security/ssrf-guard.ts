@@ -418,7 +418,9 @@ export interface SafeFetchOptions {
   readonly maxByteSize?: number;
   readonly timeoutMs?: number;
   readonly headers?: Record<string, string>;
-  readonly customFetch?: typeof fetch;
+  readonly customFetch?: typeof fetch | undefined;
+  /** DNS-Auflösung für die Prüfung vor jedem Abruf; Standard ist DNS-over-HTTPS. */
+  readonly resolver?: HostResolver | undefined;
 }
 
 export interface SafeFetchResponse {
@@ -448,9 +450,75 @@ export class StreamTooLargeError extends Error {
   }
 }
 
+/** Löst einen Hostnamen in IP-Adressen auf. */
+export type HostResolver = (host: string) => Promise<readonly string[]>;
+
+const DOH_ENDPOINT = "https://cloudflare-dns.com/dns-query";
+
+/** true, wenn die IP-Adresse privat, lokal oder reserviert ist (oder nicht parsebar). */
+export function isBlockedIp(ip: string): boolean {
+  const v4 = parseIpv4ToUint32(ip);
+  if (v4 !== null) return isPrivateOrReservedIpv4(v4);
+  const v6 = parseIpv6(ip);
+  if (v6 !== null) return isPrivateOrReservedIpv6(v6);
+  return true;
+}
+
+interface DohAnswer {
+  readonly type: number;
+  readonly data: string;
+}
+
+/** Standard-Resolver über DNS-over-HTTPS (JSON-API), liefert A- und AAAA-Einträge. */
+export function createDohResolver(fetchFn: typeof fetch = fetch): HostResolver {
+  return async (host: string) => {
+    const addresses: string[] = [];
+    for (const type of ["A", "AAAA"]) {
+      const res = await fetchFn(`${DOH_ENDPOINT}?name=${encodeURIComponent(host)}&type=${type}`, {
+        headers: { accept: "application/dns-json" },
+        signal: AbortSignal.timeout(5_000)
+      });
+      if (!res.ok) throw new Error(`DNS-Abfrage fehlgeschlagen (${res.status}).`);
+      const body = (await res.json()) as { Answer?: DohAnswer[] };
+      for (const answer of body.Answer ?? []) {
+        if (answer.type === 1 || answer.type === 28) addresses.push(answer.data);
+      }
+    }
+    return addresses;
+  };
+}
+
+/**
+ * Löst den Host auf und wirft, wenn keine oder eine nicht öffentliche Adresse dabei ist
+ * (fail-closed gegen DNS-Rebinding auf interne Adressen, Issue #452).
+ */
+export async function assertHostResolvesPublic(
+  host: string,
+  resolver: HostResolver
+): Promise<void> {
+  // IP-Literale wurden statisch geprüft; nur Namen werden aufgelöst.
+  if (parseIpv4ToUint32(host) !== null || parseIpv6(host) !== null) return;
+
+  let addresses: readonly string[];
+  try {
+    addresses = await resolver(host);
+  } catch {
+    throw new SsrSecurityError("DNS-Auflösung fehlgeschlagen.", "DNS_FAILED");
+  }
+  if (addresses.length === 0) {
+    throw new SsrSecurityError("Host hat keine DNS-Einträge.", "DNS_FAILED");
+  }
+  if (addresses.some(isBlockedIp)) {
+    throw new SsrSecurityError(
+      "Host löst auf eine private oder reservierte Adresse auf (DNS-Rebinding-Schutz).",
+      "SSRF_DETECTED"
+    );
+  }
+}
+
 /**
  * Safe fetch function that:
- * - Validates the initial URL against SSRF
+ * - Validates the initial URL against SSRF and resolves its host (fail-closed, Issue #452)
  * - Follows redirects manually (up to maxRedirects, default 3), validating every hop
  * - Enforces streaming response size limit (e.g. max 10 MB)
  * - Enforces timeout
@@ -463,6 +531,7 @@ export async function safeFetchWithGuard(
   const maxByteSize = options.maxByteSize ?? 10 * 1024 * 1024; // 10 MB
   const timeoutMs = options.timeoutMs ?? 15000; // 15 seconds
   const fetchFn = options.customFetch ?? fetch;
+  const resolver = options.resolver ?? createDohResolver();
 
   let currentUrl = targetUrl;
   let redirectCount = 0;
@@ -472,6 +541,8 @@ export async function safeFetchWithGuard(
     if (!validation.valid || !validation.url) {
       throw new SsrSecurityError(validation.reason as string);
     }
+    // Vor jedem Abruf und jeder Weiterleitung: alle A/AAAA-Adressen müssen öffentlich sein.
+    await assertHostResolvesPublic(validation.url.hostname, resolver);
 
     const controller = new AbortController();
     const timeoutSignal = AbortSignal.timeout(timeoutMs);

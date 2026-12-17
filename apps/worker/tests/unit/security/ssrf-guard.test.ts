@@ -268,6 +268,8 @@ describe("SSRF Guard - validateSafeUrl", () => {
   });
 });
 
+const publicResolver = async () => ["93.184.215.14"];
+
 describe("SSRF Guard - safeFetchWithGuard", () => {
   it("fetches URL successfully with custom fetch mock", async () => {
     const mockFetch = async () =>
@@ -277,7 +279,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
       });
 
     const result = await safeFetchWithGuard("https://example.com/test", {
-      customFetch: mockFetch as typeof fetch
+      customFetch: mockFetch as typeof fetch,
+      resolver: publicResolver
     });
 
     expect(result.status).toBe(200);
@@ -300,7 +303,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     };
     await expect(
       safeFetchWithGuard("https://example.com/check", {
-        customFetch: errorMockFetch as typeof fetch
+        customFetch: errorMockFetch as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(SsrSecurityError);
 
@@ -309,7 +313,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     };
     await expect(
       safeFetchWithGuard("https://example.com/check2", {
-        customFetch: largeMockFetch as typeof fetch
+        customFetch: largeMockFetch as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(StreamTooLargeError);
   });
@@ -335,7 +340,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     };
 
     const res = await safeFetchWithGuard("https://example.com/start", {
-      customFetch: mockFetch as typeof fetch
+      customFetch: mockFetch as typeof fetch,
+      resolver: publicResolver
     });
 
     expect(res.status).toBe(200);
@@ -352,7 +358,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
 
     await expect(
       safeFetchWithGuard("https://example.com/redirect-ssrf", {
-        customFetch: mockFetch as typeof fetch
+        customFetch: mockFetch as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(SsrSecurityError);
   });
@@ -370,7 +377,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     await expect(
       safeFetchWithGuard("https://example.com/loop?step=0", {
         maxRedirects: 3,
-        customFetch: mockFetch as typeof fetch
+        customFetch: mockFetch as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(/Maximale Anzahl von 3 Redirects überschritten/);
   });
@@ -379,7 +387,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     const mockFetchNoLoc = async () => new Response(null, { status: 301 });
     await expect(
       safeFetchWithGuard("https://example.com/no-loc", {
-        customFetch: mockFetchNoLoc as typeof fetch
+        customFetch: mockFetchNoLoc as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(/Redirect ohne Location-Header/);
 
@@ -390,7 +399,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
       });
     await expect(
       safeFetchWithGuard("https://example.com/bad-loc", {
-        customFetch: mockFetchBadLoc as typeof fetch
+        customFetch: mockFetchBadLoc as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(/Ungültige Redirect-URL/);
   });
@@ -406,7 +416,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     await expect(
       safeFetchWithGuard("https://example.com/large-header", {
         maxByteSize: 10 * 1024 * 1024,
-        customFetch: mockFetchHeader as typeof fetch
+        customFetch: mockFetchHeader as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(StreamTooLargeError);
 
@@ -418,7 +429,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
       });
     const headerOkRes = await safeFetchWithGuard("https://example.com/small-header", {
       maxByteSize: 10 * 1024 * 1024,
-      customFetch: mockFetchHeaderOk as typeof fetch
+      customFetch: mockFetchHeaderOk as typeof fetch,
+      resolver: publicResolver
     });
     expect(new TextDecoder().decode(headerOkRes.buffer)).toBe("hello world");
 
@@ -442,7 +454,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     await expect(
       safeFetchWithGuard("https://example.com/stream-large", {
         maxByteSize: 2 * 1024 * 1024, // 2 MB limit
-        customFetch: mockFetchStream as typeof fetch
+        customFetch: mockFetchStream as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(StreamTooLargeError);
   });
@@ -452,7 +465,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
       new Response("Not Found", { status: 404, statusText: "Not Found" });
     await expect(
       safeFetchWithGuard("https://example.com/missing", {
-        customFetch: mockFetch404 as typeof fetch
+        customFetch: mockFetch404 as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(/Status 404/);
   });
@@ -460,7 +474,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
   it("handles empty body gracefully", async () => {
     const mockEmpty = async () => new Response(null, { status: 200 });
     const res = await safeFetchWithGuard("https://example.com/empty", {
-      customFetch: mockEmpty as typeof fetch
+      customFetch: mockEmpty as typeof fetch,
+      resolver: publicResolver
     });
     expect(res.buffer.length).toBe(0);
   });
@@ -475,7 +490,8 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
     await expect(
       safeFetchWithGuard("https://example.com/slow", {
         timeoutMs: 100,
-        customFetch: mockTimeout as typeof fetch
+        customFetch: mockTimeout as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow(/Zeitüberschreitung beim Laden der URL/);
   });
@@ -487,8 +503,66 @@ describe("SSRF Guard - safeFetchWithGuard", () => {
 
     await expect(
       safeFetchWithGuard("https://example.com/network-err", {
-        customFetch: mockNetworkErr as typeof fetch
+        customFetch: mockNetworkErr as typeof fetch,
+        resolver: publicResolver
       })
     ).rejects.toThrow("DNS resolution failed");
+  });
+
+  it("blockiert Namen, die auf private oder reservierte Adressen auflösen (Issue #452)", async () => {
+    let fetchCalls = 0;
+    const mockFetch = async () => {
+      fetchCalls++;
+      return new Response("darf nicht geladen werden", { status: 200 });
+    };
+    for (const address of ["127.0.0.1", "10.1.2.3", "169.254.169.254", "::1", "fd00::1"]) {
+      await expect(
+        safeFetchWithGuard("https://evil.example/seite", {
+          customFetch: mockFetch as typeof fetch,
+          resolver: async () => ["93.184.215.14", address]
+        })
+      ).rejects.toMatchObject({ code: "SSRF_DETECTED" });
+    }
+    expect(fetchCalls).toBe(0);
+  });
+
+  it("blockiert Weiterleitungen auf Namen mit privater Auflösung (Issue #452)", async () => {
+    const mockFetch = async () =>
+      new Response(null, { status: 302, headers: { location: "https://evil.example/intern" } });
+    await expect(
+      safeFetchWithGuard("https://example.com/start", {
+        customFetch: mockFetch as typeof fetch,
+        resolver: async (host) => (host === "evil.example" ? ["192.168.1.5"] : ["93.184.215.14"])
+      })
+    ).rejects.toMatchObject({ code: "SSRF_DETECTED" });
+  });
+
+  it("blockiert fail-closed bei DNS-Fehler und leerer Auflösung (Issue #452)", async () => {
+    const mockFetch = async () => new Response("ok", { status: 200 });
+    await expect(
+      safeFetchWithGuard("https://example.com/", {
+        customFetch: mockFetch as typeof fetch,
+        resolver: async () => {
+          throw new Error("NXDOMAIN");
+        }
+      })
+    ).rejects.toMatchObject({ code: "DNS_FAILED" });
+    await expect(
+      safeFetchWithGuard("https://example.com/", {
+        customFetch: mockFetch as typeof fetch,
+        resolver: async () => []
+      })
+    ).rejects.toMatchObject({ code: "DNS_FAILED" });
+  });
+
+  it("löst IP-Literale nicht per DNS auf (Issue #452)", async () => {
+    const mockFetch = async () => new Response("ok", { status: 200 });
+    const result = await safeFetchWithGuard("https://93.184.215.14/seite", {
+      customFetch: mockFetch as typeof fetch,
+      resolver: async () => {
+        throw new Error("darf nicht aufgerufen werden");
+      }
+    });
+    expect(result.status).toBe(200);
   });
 });

@@ -8,6 +8,7 @@ export {
   deadlineSignal,
   endpointKeyBinding,
   guardedEndpointFetch,
+  type HostResolver,
   isBlockedIp,
   MAX_ERROR_BODY_BYTES,
   parseHostAllowlist,
