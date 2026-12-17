@@ -24,20 +24,23 @@
  */
 
 import {
+  assertHostResolvesPublic,
+  type HostResolver,
   isPrivateOrLocalHost,
-  isPrivateOrReservedIpv4,
-  isPrivateOrReservedIpv6,
   parseIpv4ToUint32,
   parseIpv6,
   SsrSecurityError
 } from "./ssrf-guard.js";
 
+export {
+  assertHostResolvesPublic,
+  createDohResolver,
+  type HostResolver,
+  isBlockedIp
+} from "./ssrf-guard.js";
+
 export const BYOM_ALLOWLIST_ENV = "BYOM_ALLOWED_HOSTS";
 export const DEFAULT_ENDPOINT_TIMEOUT_MS = 30_000;
-const DOH_ENDPOINT = "https://cloudflare-dns.com/dns-query";
-
-/** Löst einen Hostnamen in IP-Adressen auf. */
-export type HostResolver = (host: string) => Promise<readonly string[]>;
 
 export interface EndpointValidation {
   readonly valid: boolean;
@@ -137,64 +140,6 @@ export function validateUserEndpoint(
     };
   }
   return { valid: true, url: parsed };
-}
-
-/** true, wenn die IP-Adresse privat, lokal oder reserviert ist (oder nicht parsebar). */
-export function isBlockedIp(ip: string): boolean {
-  const v4 = parseIpv4ToUint32(ip);
-  if (v4 !== null) return isPrivateOrReservedIpv4(v4);
-  const v6 = parseIpv6(ip);
-  if (v6 !== null) return isPrivateOrReservedIpv6(v6);
-  return true;
-}
-
-interface DohAnswer {
-  readonly type: number;
-  readonly data: string;
-}
-
-/** Standard-Resolver über DNS-over-HTTPS (JSON-API), liefert A- und AAAA-Einträge. */
-export function createDohResolver(fetchFn: typeof fetch = fetch): HostResolver {
-  return async (host: string) => {
-    const addresses: string[] = [];
-    for (const type of ["A", "AAAA"]) {
-      const res = await fetchFn(`${DOH_ENDPOINT}?name=${encodeURIComponent(host)}&type=${type}`, {
-        headers: { accept: "application/dns-json" },
-        signal: AbortSignal.timeout(5_000)
-      });
-      if (!res.ok) throw new Error(`DNS-Abfrage fehlgeschlagen (${res.status}).`);
-      const body = (await res.json()) as { Answer?: DohAnswer[] };
-      for (const answer of body.Answer ?? []) {
-        if (answer.type === 1 || answer.type === 28) addresses.push(answer.data);
-      }
-    }
-    return addresses;
-  };
-}
-
-/** Löst den Host auf und wirft, wenn keine oder eine nicht öffentliche Adresse dabei ist. */
-export async function assertHostResolvesPublic(
-  host: string,
-  resolver: HostResolver
-): Promise<void> {
-  // IP-Literale wurden statisch geprüft; nur Namen werden aufgelöst.
-  if (parseIpv4ToUint32(host) !== null || parseIpv6(host) !== null) return;
-
-  let addresses: readonly string[];
-  try {
-    addresses = await resolver(host);
-  } catch {
-    throw new SsrSecurityError("DNS-Auflösung fehlgeschlagen.", "DNS_FAILED");
-  }
-  if (addresses.length === 0) {
-    throw new SsrSecurityError("Host hat keine DNS-Einträge.", "DNS_FAILED");
-  }
-  if (addresses.some(isBlockedIp)) {
-    throw new SsrSecurityError(
-      "Host löst auf eine private oder reservierte Adresse auf (DNS-Rebinding-Schutz).",
-      "SSRF_DETECTED"
-    );
-  }
 }
 
 export interface GuardedFetchOptions {

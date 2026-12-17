@@ -16,6 +16,7 @@ import {
   createPinnedFetch,
   createSmtpBinding,
   createSqliteD1Adapter,
+  createSystemResolver,
   loadNodeConfig,
   NodeConfigError,
   openNodeDatabase,
@@ -140,6 +141,10 @@ export function createNodeEnv(options?: {
   // Own AI endpoints (BYOM, Issue #247): the connection uses exactly the checked addresses, so a
   // DNS answer that changes after the check cannot redirect the request into the local network.
   env.BYOM_FETCH = createPinnedFetch();
+  // URL-Import (Issue #452): DNS-Vorprüfung über die Systemauflösung, Verbindung nur zu
+  // geprüften Adressen (auch http:, das der Import erlaubt).
+  env.URL_IMPORT_FETCH = createPinnedFetch({ allowHttp: true });
+  env.URL_IMPORT_RESOLVER = createSystemResolver();
 
   // C2PA signing of exports (Issue #353): only when tool, certificate and key are configured.
   const provenanceSigner = c2paSignerFromVars(vars);

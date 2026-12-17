@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   createPinnedFetch,
   createPinnedLookup,
+  createSystemResolver,
   type HttpsRequestFn,
   type LookupAll
 } from "@/platform/node/pinned-fetch.js";
@@ -195,5 +196,46 @@ describe("createPinnedFetch", () => {
   it("baut mit den Standardwerten keine Verbindung zu localhost auf", async () => {
     const pinned = createPinnedFetch();
     await expect(pinned("https://localhost/v1/models")).rejects.toBeInstanceOf(SsrSecurityError);
+  });
+
+  it("erlaubt http nur mit allowHttp und nutzt dann die HTTP-Anfrage (Issue #452)", async () => {
+    const httpsServer = fakeServer(200, "https");
+    const httpServer = fakeServer(200, "http");
+    const pinned = createPinnedFetch({
+      lookup: fixedLookup,
+      requestFn: httpsServer.requestFn,
+      httpRequestFn: httpServer.requestFn,
+      allowHttp: true
+    });
+    const res = await pinned("http://example.com/seite");
+    expect(await res.text()).toBe("http");
+    expect(httpServer.calls).toHaveLength(1);
+    expect(httpServer.calls[0]?.options.lookup).toBe(fixedLookup);
+    expect(httpsServer.calls).toHaveLength(0);
+    await expect(pinned("ftp://example.com/datei")).rejects.toThrow(TypeError);
+  });
+});
+
+describe("createSystemResolver (Issue #452)", () => {
+  it("liefert alle Adressen der Systemauflösung", async () => {
+    const resolver = createSystemResolver(
+      answer([
+        { address: "93.184.215.14", family: 4 },
+        { address: "2606:4700:4700::1111", family: 6 }
+      ])
+    );
+    await expect(resolver("example.com")).resolves.toEqual([
+      "93.184.215.14",
+      "2606:4700:4700::1111"
+    ]);
+  });
+
+  it("reicht Auflösungsfehler weiter (fail-closed)", async () => {
+    const resolver = createSystemResolver(answer([], new Error("ENOTFOUND")));
+    await expect(resolver("gibts-nicht.example")).rejects.toThrow("ENOTFOUND");
+  });
+
+  it("nutzt ohne Angabe die Systemauflösung", async () => {
+    await expect(createSystemResolver()("localhost")).resolves.toContain("127.0.0.1");
   });
 });

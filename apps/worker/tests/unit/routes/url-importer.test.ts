@@ -8,6 +8,8 @@ import { CoreRepository, type DatabaseAdapter } from "@/repositories/core-reposi
 import { RagRepository } from "@/repositories/rag-repository.js";
 import { registerUrlImportRoutes } from "@/routes/url-importer.js";
 
+const publicResolver = async () => ["93.184.215.14"];
+
 /**
  * Creates in-memory SQLite wrapper mocking D1 with migrations 0001 & 0002.
  */
@@ -287,6 +289,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
       ragRepo,
       fetchOptions: {
         customFetch: mockFetch as typeof fetch,
+        resolver: publicResolver,
         maxByteSize: 10 * 1024 * 1024
       }
     });
@@ -314,7 +317,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(app, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await app.request(
@@ -338,7 +341,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(app, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await app.request(
@@ -384,7 +387,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(app, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await app.request(
@@ -446,7 +449,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(app, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await app.request(
@@ -494,7 +497,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(noMediaApp, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await noMediaApp.request(
@@ -537,7 +540,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(app, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await app.request(
@@ -582,7 +585,7 @@ describe("URL Import Route - POST /api/v1/notebooks/:id/sources/url", () => {
 
     registerUrlImportRoutes(app, {
       ragRepo,
-      fetchOptions: { customFetch: mockFetch as typeof fetch }
+      fetchOptions: { customFetch: mockFetch as typeof fetch, resolver: publicResolver }
     });
 
     const res = await app.request(
@@ -672,6 +675,7 @@ describe("URL Import Route - Wortgrenze (SOURCE_WORD_LIMIT)", () => {
             status: 200,
             headers: { "content-type": "text/html" }
           })) as typeof fetch,
+        resolver: publicResolver,
         maxByteSize: 10 * 1024 * 1024
       }
     });
