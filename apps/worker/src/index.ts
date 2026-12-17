@@ -199,8 +199,8 @@ export function buildApiApp(env: Env): Hono<ApiEnv> {
     URL_IMPORT_FETCH?: typeof fetch;
     URL_IMPORT_RESOLVER?: HostResolver;
   };
-  const customEndpointDeps = { ragRepo, endpointRepo, keyVault, fetchFn: byomFetch };
   const auditLogger = new AuditLogger({ repo: coreRepo, saltSecret });
+  const customEndpointDeps = { ragRepo, endpointRepo, keyVault, fetchFn: byomFetch, auditLogger };
 
   const app = new Hono<ApiEnv>();
 

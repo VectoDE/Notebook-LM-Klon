@@ -16,8 +16,9 @@ import { createProblemDetails, z } from "@notebook-lm/shared";
 import { type Context, Hono } from "hono";
 import { csrfProtection } from "@/middleware/index.js";
 import { OpenAiCompatibleProvider } from "@/providers/index.js";
-import type { DatabaseAdapter } from "@/repositories/core-repository.js";
+import type { BatchStatement, DatabaseAdapter } from "@/repositories/core-repository.js";
 import type { RagRepository } from "@/repositories/rag-repository.js";
+import type { AuditLogger } from "@/security/audit-log.js";
 import type { HostResolver } from "@/security/endpoint-guard.js";
 import {
   assertHostResolvesPublic,
@@ -48,6 +49,9 @@ export async function resolveCustomKeyBinding(
 /** Eigenes Limit für den Verbindungstest je Nutzer (jeder Test löst DNS- und Endpunkt-Aufrufe aus). */
 export const CUSTOM_ENDPOINT_TEST_RATE_LIMIT: RateLimitConfig = { limit: 5, windowMs: 60_000 };
 
+/** Eigenes Limit für das Speichern je Nutzer (löst DNS-Prüfung und ggf. Schlüssel-Löschung aus, #453). */
+export const CUSTOM_ENDPOINT_PUT_RATE_LIMIT: RateLimitConfig = { limit: 10, windowMs: 60_000 };
+
 export interface ProviderEndpointRow {
   readonly user_id: string;
   readonly provider: "custom";
@@ -69,22 +73,68 @@ export class EndpointRepository {
     );
   }
 
-  async upsert(row: ProviderEndpointRow): Promise<void> {
-    await this.db.run(
-      `INSERT INTO provider_endpoints (user_id, provider, base_url, chat_model, embed_model, created_at, updated_at)
+  private upsertStatement(row: ProviderEndpointRow): BatchStatement {
+    return {
+      sql: `INSERT INTO provider_endpoints (user_id, provider, base_url, chat_model, embed_model, created_at, updated_at)
        VALUES (?, 'custom', ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, provider) DO UPDATE SET
          base_url = excluded.base_url,
          chat_model = excluded.chat_model,
          embed_model = excluded.embed_model,
          updated_at = excluded.updated_at`,
-      [row.user_id, row.base_url, row.chat_model, row.embed_model, row.created_at, row.updated_at]
-    );
+      params: [
+        row.user_id,
+        row.base_url,
+        row.chat_model,
+        row.embed_model,
+        row.created_at,
+        row.updated_at
+      ]
+    };
   }
 
-  async delete(userId: string): Promise<void> {
-    await this.db.run("DELETE FROM provider_endpoints WHERE user_id = ? AND provider = 'custom'", [
-      userId
+  private deleteKeyStatement(userId: string): BatchStatement {
+    return {
+      sql: "DELETE FROM provider_keys WHERE user_id = ? AND provider = 'custom'",
+      params: [userId]
+    };
+  }
+
+  /** Führt die Anweisungen atomar aus (D1.batch), sonst nacheinander (Test-Adapter ohne Batch). */
+  private async runAtomic(statements: BatchStatement[]): Promise<void> {
+    if (this.db.execBatch) {
+      await this.db.execBatch(statements);
+      return;
+    }
+    for (const statement of statements) {
+      await this.db.run(statement.sql, statement.params);
+    }
+  }
+
+  async upsert(row: ProviderEndpointRow): Promise<void> {
+    const statement = this.upsertStatement(row);
+    await this.db.run(statement.sql, statement.params);
+  }
+
+  /**
+   * Speichert den Endpunkt und löscht bei Origin-Wechsel den gebundenen Schlüssel in einem
+   * Schritt (Issue #453): kein Mischzustand aus neuem Endpunkt und altem Schlüssel.
+   */
+  async save(row: ProviderEndpointRow, clearKey: boolean): Promise<void> {
+    const statements = clearKey
+      ? [this.deleteKeyStatement(row.user_id), this.upsertStatement(row)]
+      : [this.upsertStatement(row)];
+    await this.runAtomic(statements);
+  }
+
+  /** Löscht Endpunkt und verschlüsselten Schlüssel in einem Schritt (Issue #453). */
+  async deleteWithKey(userId: string): Promise<void> {
+    await this.runAtomic([
+      {
+        sql: "DELETE FROM provider_endpoints WHERE user_id = ? AND provider = 'custom'",
+        params: [userId]
+      },
+      this.deleteKeyStatement(userId)
     ]);
   }
 }
@@ -112,6 +162,10 @@ export interface CustomEndpointRoutesDependencies {
   readonly fetchFn?: typeof fetch | undefined;
   /** Überschreibt das Limit des Verbindungstests (Tests). */
   readonly testRateLimit?: RateLimitConfig | undefined;
+  /** Überschreibt das Limit des Speicherns (Tests). */
+  readonly putRateLimit?: RateLimitConfig | undefined;
+  /** Audit-Einträge für Speichern/Löschen (Host, nie Schlüssel, Issue #453). */
+  readonly auditLogger?: AuditLogger | undefined;
 }
 
 type RouteEnv = { Bindings: Env; Variables: { sessionUser?: { id: string } } };
@@ -218,6 +272,20 @@ export function createCustomEndpointRoutes(deps: CustomEndpointRoutesDependencie
     const user = c.get("sessionUser");
     if (!user) return problem(c, 401, "UNAUTHORIZED", "Authentifizierung erforderlich.");
 
+    const rule = deps.putRateLimit ?? CUSTOM_ENDPOINT_PUT_RATE_LIMIT;
+    const db = (c.env as { DB?: D1Database } | undefined)?.DB;
+    const limit = await checkRateLimit(`rl:byom-put:usr:${user.id}`, rule, db);
+    if (!limit.allowed) {
+      const retryAfter = String(limit.retryAfterSeconds);
+      return problem(
+        c,
+        429,
+        "RATE_LIMIT_EXCEEDED",
+        `Höchstens ${rule.limit} Speicherungen pro Minute. Bitte in ${retryAfter} Sekunden erneut versuchen.`,
+        { "Retry-After": retryAfter }
+      );
+    }
+
     let body: unknown;
     try {
       body = await c.req.json();
@@ -253,17 +321,22 @@ export function createCustomEndpointRoutes(deps: CustomEndpointRoutesDependencie
     // geben, sondern löschen. Er muss für den neuen Endpunkt neu eingegeben werden.
     const keyCleared =
       existing !== null && endpointKeyBinding(existing.base_url) !== check.url.origin;
-    if (keyCleared) {
-      await deps.ragRepo.deleteProviderKey(user.id, "custom");
-    }
-    await deps.endpointRepo.upsert({
-      user_id: user.id,
-      provider: "custom",
-      base_url: baseUrl,
-      chat_model: parsed.data.chatModel,
-      embed_model: parsed.data.embedModel ?? null,
-      created_at: existing?.created_at ?? now,
-      updated_at: now
+    await deps.endpointRepo.save(
+      {
+        user_id: user.id,
+        provider: "custom",
+        base_url: baseUrl,
+        chat_model: parsed.data.chatModel,
+        embed_model: parsed.data.embedModel ?? null,
+        created_at: existing?.created_at ?? now,
+        updated_at: now
+      },
+      keyCleared
+    );
+    await deps.auditLogger?.record(c, {
+      userId: user.id,
+      action: "provider.custom.update",
+      target: `endpoint:${check.url.hostname.replace(/^\[|\]$/g, "")}`
     });
 
     return c.json(
@@ -283,8 +356,13 @@ export function createCustomEndpointRoutes(deps: CustomEndpointRoutesDependencie
     const user = c.get("sessionUser");
     if (!user) return problem(c, 401, "UNAUTHORIZED", "Authentifizierung erforderlich.");
 
-    await deps.endpointRepo.delete(user.id);
-    await deps.ragRepo.deleteProviderKey(user.id, "custom");
+    const existing = await deps.endpointRepo.get(user.id);
+    await deps.endpointRepo.deleteWithKey(user.id);
+    await deps.auditLogger?.record(c, {
+      userId: user.id,
+      action: "provider.custom.delete",
+      target: `endpoint:${existing ? new URL(existing.base_url).hostname.replace(/^\[|\]$/g, "") : "custom"}`
+    });
     return c.json({ configured: false }, 200, JSON_HEADERS);
   });
 

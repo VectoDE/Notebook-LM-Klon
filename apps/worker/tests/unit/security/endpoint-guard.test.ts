@@ -420,6 +420,37 @@ describe("endpoint-guard: Schlüssel in Fehlertexten", () => {
     expect(out).toContain("[redacted]");
   });
 
+  it.each([
+    ["x-api-key: abcdefgh12345678", "abcdefgh12345678"],
+    ["api-key=abcdefgh12345678", "abcdefgh12345678"],
+    ['"apikey": "abcdefgh12345678"', "abcdefgh12345678"],
+    ["GET /v1?key=abcdefgh12345678&x=1", "abcdefgh12345678"],
+    ["GET /v1?api_key=abcdefgh12345678", "abcdefgh12345678"],
+    ["GET /v1?access_token=abcdefgh12345678", "abcdefgh12345678"],
+    ["token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart", "eyJhbGciOiJIUzI1NiJ9"],
+    [
+      `blob ${"QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVozNDU2Nzg5".repeat(2)}`,
+      "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVozNDU2Nzg5"
+    ]
+  ])("entfernt Schlüsselform: %s (Issue #453)", (text, secretPart) => {
+    const out = redactSecret(text, undefined, 500);
+    expect(out).not.toContain(secretPart);
+    expect(out).toContain("[redacted]");
+  });
+
+  it("entfernt die URL-kodierte Form des Schlüssels (Issue #453)", () => {
+    const key = "geheim+schlüssel/42";
+    const out = redactSecret(`url ?k=${encodeURIComponent(key)}`, key, 500);
+    expect(out).not.toContain(encodeURIComponent(key));
+    expect(out).toContain("[redacted]");
+  });
+
+  it("lässt normale Fehlertexte lesbar (Issue #453)", () => {
+    expect(redactSecret("Modell rf-auto nicht gefunden (404)", undefined)).toBe(
+      "Modell rf-auto nicht gefunden (404)"
+    );
+  });
+
   it("lässt kurze oder fehlende Schlüssel aus und kürzt lange Texte", () => {
     expect(redactSecret("abc", "ab")).toBe("abc");
     expect(redactSecret("abc", undefined)).toBe("abc");

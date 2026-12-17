@@ -13,6 +13,7 @@ import {
   resolveAllowlist,
   resolveCustomKeyBinding
 } from "@/routes/custom-endpoint-routes.js";
+import { AuditLogger } from "@/security/audit-log.js";
 import { KeyVault, serializeEncryptedPayload } from "@/security/key-vault.js";
 import { clearRateLimitMemory } from "@/security/rate-limiter.js";
 
@@ -422,5 +423,84 @@ describe("Eigener Endpunkt: Routen (Issue #247)", () => {
     expect(await resolveCustomKeyBinding(endpointRepo, "usr_a")).toBe(
       "https://api.relationflow.example:8443"
     );
+  });
+
+  it("Speichern: eigenes Limit je Nutzer (429 mit Retry-After, Issue #453)", async () => {
+    const app = buildApp({ putRateLimit: { limit: 2, windowMs: 60_000 } });
+    const body = { baseUrl: "https://api.relationflow.example/v1", chatModel: "rf-auto" };
+    expect((await put(app, body)).status).toBe(200);
+    expect((await put(app, body)).status).toBe(200);
+    const third = await put(app, body);
+    expect(third.status).toBe(429);
+    expect(third.headers.get("Retry-After")).toBeTruthy();
+    expect(((await third.json()) as { code: string }).code).toBe("RATE_LIMIT_EXCEEDED");
+  });
+
+  it("schreibt Audit-Einträge für Speichern und Löschen ohne Schlüssel (Issue #453)", async () => {
+    const auditLogger = new AuditLogger({
+      repo: new CoreRepository(db.adapter),
+      saltSecret: undefined
+    });
+    const app = buildApp({ auditLogger });
+    await put(app, { baseUrl: "https://api.relationflow.example/v1", chatModel: "rf-auto" });
+    await storeKey();
+    await app.request("/api/v1/providers/custom", { method: "DELETE" });
+    // Löschen ohne gespeicherten Endpunkt wird ebenfalls protokolliert.
+    await app.request("/api/v1/providers/custom", { method: "DELETE" });
+    const rows = await db.adapter.query<{ action: string; target: string; user_id: string }>(
+      "SELECT action, target, user_id FROM audit_log ORDER BY rowid"
+    );
+    expect(rows).toEqual([
+      {
+        action: "provider.custom.update",
+        target: "endpoint:api.relationflow.example",
+        user_id: "usr_a"
+      },
+      {
+        action: "provider.custom.delete",
+        target: "endpoint:api.relationflow.example",
+        user_id: "usr_a"
+      },
+      { action: "provider.custom.delete", target: "endpoint:custom", user_id: "usr_a" }
+    ]);
+    expect(JSON.stringify(rows)).not.toContain(KEY);
+  });
+
+  it("speichert und löscht atomar per Batch, wenn der Adapter ihn kann (Issue #453)", async () => {
+    const batches: string[][] = [];
+    const batchAdapter: DatabaseAdapter = {
+      ...db.adapter,
+      execBatch: async (statements) => {
+        batches.push(statements.map((statement) => statement.sql.split(" ")[0] as string));
+        for (const statement of statements) await db.adapter.run(statement.sql, statement.params);
+      }
+    };
+    const app = buildApp({ endpointRepo: new EndpointRepository(batchAdapter) });
+    await put(app, { baseUrl: "https://api.relationflow.example/v1", chatModel: "rf-auto" });
+    await storeKey();
+    // Origin-Wechsel: Schlüssel-Löschung und Upsert in einem Batch.
+    const moved = await put(app, {
+      baseUrl: "https://other.relationflow.example/v1",
+      chatModel: "rf-auto"
+    });
+    // Allowlist lässt nur api.* zu; der Wechsel wird abgelehnt, also direkt über das Repo prüfen.
+    expect(moved.status).toBe(422);
+    const repo = new EndpointRepository(batchAdapter);
+    await repo.save(
+      {
+        user_id: "usr_a",
+        provider: "custom",
+        base_url: "https://other.example/v1",
+        chat_model: "rf-auto",
+        embed_model: null,
+        created_at: 1,
+        updated_at: 2
+      },
+      true
+    );
+    expect(await ragRepo.getProviderKey("usr_a", "custom")).toBeNull();
+    await app.request("/api/v1/providers/custom", { method: "DELETE" });
+    expect(batches).toEqual([["INSERT"], ["DELETE", "INSERT"], ["DELETE", "DELETE"]]);
+    expect(await endpointRepo.get("usr_a")).toBeNull();
   });
 });

@@ -22,7 +22,9 @@ export type AuditAction =
   | "auth.login.magic_link"
   | "auth.login.passkey"
   | "source.delete"
-  | "account.delete";
+  | "account.delete"
+  | "provider.custom.update"
+  | "provider.custom.delete";
 
 /** Retention of audit entries in days (Issue #259). */
 export const AUDIT_RETENTION_DAYS = 90;
@@ -140,7 +142,9 @@ const AUDIT_ACTIONS: ReadonlySet<string> = new Set<AuditAction>([
   "auth.login.magic_link",
   "auth.login.passkey",
   "source.delete",
-  "account.delete"
+  "account.delete",
+  "provider.custom.update",
+  "provider.custom.delete"
 ]);
 
 /** Queue key: `audit-retry:<created_at>:<ip_hash>:<action>:<target>` (no personal data). */
