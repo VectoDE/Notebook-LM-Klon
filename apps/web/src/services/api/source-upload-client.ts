@@ -11,7 +11,7 @@
  * Gelesen wird zuerst: Eine Datei ohne lesbaren Text legt gar nicht erst eine Quelle an.
  * Scheitert ein Schritt nach dem Anlegen, wird die Quelle wieder gelöscht.
  */
-import type { TextChunk } from "@notebook-lm/shared";
+import { MAX_CHUNKS_PER_SOURCE, type TextChunk } from "@notebook-lm/shared";
 
 /** Dateiarten, die der Parser lesen kann, mit dem MIME-Typ, den der Worker erwartet. */
 export const SOURCE_UPLOAD_MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
@@ -32,6 +32,13 @@ const SUPPORTED_MIME_TYPES = new Set([
 
 /** Upload-Grenze je Datei, gleich MAX_SOURCE_BYTE_SIZE_LIMIT im Worker (50 MB). */
 export const MAX_SOURCE_FILE_BYTES = 50 * 1024 * 1024;
+
+/**
+ * Chunk-Grenze je Quelle, gleich MAX_CHUNKS_PER_SOURCE im Worker (Issue #426).
+ * Geprüft wird nach dem Zerlegen und vor dem ersten Server-Aufruf, damit eine
+ * Datei mit zu vielen Chunks gar nicht erst hochgeladen und indexiert wird.
+ */
+export const MAX_SOURCE_CHUNKS = MAX_CHUNKS_PER_SOURCE;
 
 /** Chunks je Anfrage an /chunks; hält die Körper klein und die D1-Batches überschaubar. */
 export const CHUNK_BATCH_SIZE = 50;
@@ -145,6 +152,13 @@ export async function uploadSource(options: UploadSourceOptions): Promise<Upload
   const chunks = parsed.chunks.filter((chunk) => chunk.text.trim().length > 0);
   if (chunks.length === 0) {
     throw new SourceUploadError(`${file.name} enthält keinen lesbaren Text.`, 0, "NO_TEXT");
+  }
+  if (chunks.length > MAX_SOURCE_CHUNKS) {
+    throw new SourceUploadError(
+      `${file.name} ergibt mehr als ${MAX_SOURCE_CHUNKS} Textabschnitte und ist damit zu groß.`,
+      413,
+      "TOO_MANY_CHUNKS"
+    );
   }
 
   onStage?.("uploading");
