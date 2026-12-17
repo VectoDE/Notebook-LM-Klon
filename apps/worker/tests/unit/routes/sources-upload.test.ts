@@ -565,7 +565,9 @@ describe("Sources Upload Flow Endpoints", () => {
         bucketName: "my-bucket",
         accessKeyId: "mock-key",
         secretAccessKey: "mock-secret",
-        key: "test/file.pdf"
+        key: "test/file.pdf",
+        contentLength: 1234,
+        contentType: "application/pdf"
       });
       expect(url).toContain("X-Amz-Expires=900");
     });
@@ -577,9 +579,57 @@ describe("Sources Upload Flow Endpoints", () => {
         accessKeyId: "mock-key",
         secretAccessKey: "mock-secret",
         key: "test/file.pdf",
+        contentLength: 1234,
+        contentType: "application/pdf",
         expiresSeconds: 300
       });
       expect(url).toContain("X-Amz-Expires=300");
+    });
+
+    it("binds content-length and content-type into the presigned signature (#236)", async () => {
+      const base = {
+        accountId: "cf-acc",
+        bucketName: "my-bucket",
+        accessKeyId: "mock-key",
+        secretAccessKey: "mock-secret",
+        key: "test/file.pdf",
+        contentType: "application/pdf"
+      };
+      const url = await createR2PresignedPutUrl({ ...base, contentLength: 1234 });
+      const signedHeaders = new URL(url).searchParams.get("X-Amz-SignedHeaders");
+      expect(signedHeaders).toBe("content-length;content-type;host");
+
+      // A different declared size must produce a different signature, so the
+      // URL cannot be reused for a larger object than declared at init.
+      const bigger = await createR2PresignedPutUrl({ ...base, contentLength: 1235 });
+      expect(new URL(bigger).searchParams.get("X-Amz-Signature")).not.toBe(
+        new URL(url).searchParams.get("X-Amz-Signature")
+      );
+    });
+
+    it("rejects presigned uploads above the 50 MB limit or with invalid length (#236)", async () => {
+      const base = {
+        accountId: "cf-acc",
+        bucketName: "my-bucket",
+        accessKeyId: "mock-key",
+        secretAccessKey: "mock-secret",
+        key: "test/file.pdf",
+        contentType: "application/pdf"
+      };
+      await expect(
+        createR2PresignedPutUrl({ ...base, contentLength: MAX_SOURCE_BYTE_SIZE_LIMIT + 1 })
+      ).rejects.toThrow(RangeError);
+      await expect(createR2PresignedPutUrl({ ...base, contentLength: -1 })).rejects.toThrow(
+        RangeError
+      );
+      await expect(createR2PresignedPutUrl({ ...base, contentLength: 1.5 })).rejects.toThrow(
+        RangeError
+      );
+      const atLimit = await createR2PresignedPutUrl({
+        ...base,
+        contentLength: MAX_SOURCE_BYTE_SIZE_LIMIT
+      });
+      expect(new URL(atLimit).searchParams.get("X-Amz-SignedHeaders")).toContain("content-length");
     });
 
     it("returns S3 presigned PUT URL when S3 credentials are configured", async () => {
@@ -628,6 +678,11 @@ describe("Sources Upload Flow Endpoints", () => {
       );
       expect(payload.uploadUrl).toContain("X-Amz-Signature");
       expect(payload.uploadUrl).toContain("X-Amz-Expires=900");
+      // Declared byteSize/mimeType are bound into the signature (#236), so R2
+      // rejects an upload larger than declared instead of storing it first.
+      expect(new URL(payload.uploadUrl).searchParams.get("X-Amz-SignedHeaders")).toBe(
+        "content-length;content-type;host"
+      );
     });
   });
 
