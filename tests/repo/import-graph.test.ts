@@ -16,6 +16,7 @@ const WEB_EDGES = [
   ".->components/lazy",
   ".->components/panels",
   ".->config",
+  ".->data",
   ".->hooks",
   ".->lib/utils",
   ".->services/analytics",

@@ -120,5 +120,3 @@ export function usePanelLayout(initialPanelTab: PanelTab, isSinglePanel: boolean
     panelAttributes
   };
 }
-
-export type PanelLayout = ReturnType<typeof usePanelLayout>;

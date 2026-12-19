@@ -2,8 +2,9 @@
  * Herkunftsnachweis nach C2PA für exportierte Medien (Issue #353).
  *
  * Signiert werden nur Formate, die die offizielle C2PA-Implementierung (c2pa-rs, c2patool)
- * einbetten kann. WebM, Ogg und Opus gehören nicht dazu (docs/supported-formats.md im Repo
- * contentauth/c2pa-rs); Videos werden deshalb bevorzugt als MP4 aufgenommen.
+ * einbetten kann. WebM, Ogg und Opus gehören nicht dazu (siehe supported-formats.md im
+ * externen Repo contentauth/c2pa-rs, nicht in diesem Repo); Videos werden deshalb bevorzugt
+ * als MP4 aufgenommen.
  * Diese Datei enthält nur reine Daten und Funktionen; signiert wird serverseitig.
  */
 
