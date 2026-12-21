@@ -23,6 +23,7 @@ RUN set -eu; \
     mkdir -p "$PNPM_HOME"; \
     tar -xzf "$pnpm_tarball" -C "$PNPM_HOME"; \
     rm "$pnpm_tarball"; \
+    chmod +x "$PNPM_HOME/package/bin/pnpm.cjs" "$PNPM_HOME/package/bin/pnpx.cjs"; \
     ln -s "$PNPM_HOME/package/bin/pnpm.cjs" /usr/local/bin/pnpm; \
     ln -s "$PNPM_HOME/package/bin/pnpx.cjs" /usr/local/bin/pnpx
 WORKDIR /app
