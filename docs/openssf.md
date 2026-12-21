@@ -13,7 +13,7 @@ Der Workflow `.github/workflows/scorecard.yml` läuft bei Push auf `main`, bei �
 | Scorecard Check | Messwert | Umsetzung im Repository und Einordnung |
 |---|---|---|
 | **Token-Permissions** | 10 | Alle Workflows setzen `permissions` auf Top-Level auf `contents: read` (in `scorecard.yml`: `read-all`). Schreibrechte (`security-events`, `id-token`, `attestations`, `contents: write`) stehen nur auf Job-Ebene. |
-| **Pinned-Dependencies** | Ziel 10 (Scorecard-Lauf ausstehend) | Alle GitHub Actions sind auf einen 40-stelligen Commit-SHA gepinnt (geprüft in `tests/repo/ci-workflows.test.ts`). Das Basis-Image in `apps/worker/Dockerfile` ist per `@sha256`-Digest gepinnt (geprüft in `openssf.test.ts`, Renovate hält ihn aktuell). Der Messwert steht nach dem nächsten Scorecard-Lauf auf `main`. |
+| **Pinned-Dependencies** | Ziel 10 (Scorecard-Lauf ausstehend) | Alle GitHub Actions sind auf einen 40-stelligen Commit-SHA gepinnt (geprüft in `tests/repo/ci-workflows.test.ts`). Das Basis-Image in `apps/worker/Dockerfile` ist per `@sha256`-Digest gepinnt (geprüft in `openssf.test.ts`, Renovate hält ihn aktuell). Die pnpm-Installation im Build-Stage lädt das Tarball der exakten Version 11.23.0 aus der npm-Registry und prüft es vor dem Entpacken gegen seinen SHA-512-Wert (ebenfalls geprüft in `openssf.test.ts`). Der Messwert steht nach dem nächsten Scorecard-Lauf auf `main`. |
 | **Dependency-Update-Tool** | 10 | `.github/renovate.json` (`rangeStrategy: "pin"`, `helpers:pinGitHubActionDigests`) und `.github/dependabot.yml`. |
 | **SAST** | 10 | `.github/workflows/codeql.yml` analysiert JavaScript/TypeScript bei Push, Pull Request und wöchentlich. |
 | **Vulnerabilities** | 10 | `ci.yml` führt `osv-scanner` über `pnpm-lock.yaml` und `gitleaks` über die Historie aus. Scorecard meldet 0 bekannte Schwachstellen. |
@@ -142,5 +142,6 @@ Der Workflow `.github/workflows/release.yml` startet bei einem Tag `v*.*.*`. Der
 | bestpractices.dev-Projekt anlegen | Inhaber-Schritt | Konto bei bestpractices.dev, Projekt für das Repository anlegen, Antworten aus Kapitel 2 übernehmen. Das Badge erst danach in die `README.md` aufnehmen. |
 | Erstes Release `v0.1.0` | Inhaber-Schritt | Tag setzen (Kapitel 4). Danach entfallen „Offen“ bei Release-Tags und Release Notes sowie `Signed-Releases` mit -1. |
 | Docker-Basis-Images per Digest pinnen | Erledigt | Basis-Image ist per Digest gepinnt (`openssf.test.ts`). Messwert nach nächstem Scorecard-Lauf prüfen. |
+| pnpm im Dockerfile per Hash pinnen | Erledigt | Statt `npm install --global pnpm@11.23.0` lädt der Build-Stage das Registry-Tarball und prüft es gegen seinen SHA-512-Wert (`apps/worker/Dockerfile`, `openssf.test.ts`). Der Code-Scanning-Alert `PinnedDependenciesID` ist damit behoben, sobald der nächste Scorecard-Lauf auf `main` durch ist. |
 | Zweite Freigabe, weitere Beitragende | Strukturell | Nicht erreichbar mit einem Maintainer (Kapitel 3). |
 | DAST gegen eine Staging-Instanz | Verbesserung | Erst sinnvoll, wenn eine Instanz deployt ist. |
