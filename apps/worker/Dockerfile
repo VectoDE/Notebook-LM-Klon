@@ -13,8 +13,19 @@ FROM base AS build
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 # Node 25+ no longer ships corepack, so pnpm is installed at the exact version from
-# package.json "packageManager" (build stage only).
-RUN npm install --global --no-fund --no-audit pnpm@11.23.0
+# package.json "packageManager" (build stage only). The tarball comes from the npm
+# registry and is checked against its SHA-512 before extraction, so the install is
+# pinned by hash (Scorecard Pinned-Dependencies) instead of `npm install --global`.
+RUN set -eu; \
+    pnpm_tarball=/tmp/pnpm.tgz; \
+    wget -q -O "$pnpm_tarball" https://registry.npmjs.org/pnpm/-/pnpm-11.23.0.tgz; \
+    echo "f00082e5b283a199b74e079da28d155c008fe232f44c8a06ea7ddfa014ecf719fc362f790ecc67b28106ddac2afb24c49a9a079159da560b2ce7d1e98efd11af  $pnpm_tarball" | sha512sum -c -; \
+    mkdir -p "$PNPM_HOME"; \
+    tar -xzf "$pnpm_tarball" -C "$PNPM_HOME"; \
+    rm "$pnpm_tarball"; \
+    chmod +x "$PNPM_HOME/package/bin/pnpm.mjs" "$PNPM_HOME/package/bin/pnpx.mjs"; \
+    ln -s "$PNPM_HOME/package/bin/pnpm.mjs" /usr/local/bin/pnpm; \
+    ln -s "$PNPM_HOME/package/bin/pnpx.mjs" /usr/local/bin/pnpx
 WORKDIR /app
 
 # Public Turnstile site key for the browser widget. Vite bakes it into the web bundle at

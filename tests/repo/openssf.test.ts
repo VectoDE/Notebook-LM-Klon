@@ -82,6 +82,26 @@ describe("OpenSSF Scorecard, Governance & Clean Root Structure (#59, #60, #61, #
     }
   });
 
+  it("installs pnpm from a sha512-verified tarball instead of npm install (#501)", () => {
+    const dockerfile = readFileSync(join(REPO_ROOT, "apps/worker/Dockerfile"), "utf-8");
+    const lines = dockerfile.split(/\r?\n/);
+
+    // The pnpm version is pinned by hash: the registry tarball is downloaded and
+    // checked against its SHA-512 before extraction (Scorecard Pinned-Dependencies).
+    const downloadLine = lines.find((line) => line.includes("registry.npmjs.org/pnpm/-/pnpm-"));
+    expect(downloadLine, "pnpm tarball download missing").toBeDefined();
+    expect(downloadLine).toContain("pnpm-11.23.0.tgz");
+
+    const checksumLine = lines.find((line) => line.includes("sha512sum -c -"));
+    expect(checksumLine, "sha512 verification missing").toBeDefined();
+    expect(checksumLine).toMatch(/[0-9a-f]{128}/);
+
+    const npmInstallLines = lines.filter(
+      (line) => /^\s*RUN\b/.test(line) && /npm install\s+--global/.test(line)
+    );
+    expect(npmInstallLines, "npm install --global must not be used").toEqual([]);
+  });
+
   it("verifies presence and required sections of LICENSE and .github/* governance files (#60, #108)", () => {
     const license = readFileSync(join(REPO_ROOT, "LICENSE"), "utf-8");
     expect(license).toContain("MIT License");
